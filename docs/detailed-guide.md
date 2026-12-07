@@ -1,5 +1,7 @@
 # `cm-browser-exploit` — Detailed Technical & Operational Guide
 
+> **Note:** Experimental, as-is sample skill and CLI for testing with CodeMender—not an officially supported Google Cloud product. Always run against local or explicitly authorized non-production environments.
+
 A complete technical reference covering what was built, why each design decision was made, how browser and terminal recordings work, how app-agnostic state/server isolation works across stacks, security guardrails, CLI and schema specs, verification results, and known limitations.
 
 > **Companion doc:** For a shorter, teammate-facing onboarding guide (zero personal paths), see `cm-browser-exploit-setup.md` in this same folder.
@@ -15,7 +17,7 @@ Two alternatives were evaluated:
 | Approach | Outcome | Why |
 | :--- | :--- | :--- |
 | **Prompt sanitization / reframing** (disguising exploit prompts as neutral QA steps to avoid safety filters on non-cyber models) | **Rejected / not built** | Reframing exploit instructions to evade safety filters is filter evasion rather than using the sanctioned cyber-allowlisted model path. It is also brittle: models evaluate semantic intent rather than keywords alone, producing inconsistent refusals and non-repeatable runs. |
-| **Deterministic Playwright recording** (browser UI + rendered terminal `.webm`) | **Built** | Keeps vulnerability reasoning inside CodeMender's sanctioned `cm verify` pipeline (which supports allowlisted cyber models and `-c/--context`). Recording is deterministic, repeatable (`before-fix` vs `after-fix`), fast, and requires zero AGY LLM exploit prompting. |
+| **Deterministic Playwright recording** (browser UI + rendered terminal `.webm`) | **Built** | Keeps vulnerability reasoning inside CodeMender's sanctioned `cm verify` pipeline (which supports allowlisted cyber models and `-c/--context`). Recording is deterministic, repeatable (`before-fix` vs `after-fix`), fast, and requires zero general-purpose LLM exploit prompting. |
 
 The legacy `agentapi` prompt workflow remains available strictly behind explicit `--agent` opt-in for sessions backed by an allowlisted cyber-capable model.
 
@@ -171,7 +173,7 @@ Security in the terminal renderer:
 ### 4.6 App-Agnostic State & Ephemeral Server Isolation (`ephemeral-server.mjs`, `withStateBackup`)
 
 **Why this was needed:** Two real-world failures occurred when validating against a shared dev server:
-1. `cm verify`'s workspace reset only reverts **git-tracked** files — `.gitignore`'d local databases (like `data/meridian.db`) kept mutated passwords (causing a later `52a9da74` run to fail login with `401 Invalid email or password`).
+1. `cm verify`'s workspace reset only reverts **git-tracked** files — `.gitignore`'d local databases (like `data/app.db`) kept mutated passwords (causing a later `52a9da74` run to fail login with `401 Invalid email or password`).
 2. Replacing a SQLite file while a server holds an open file descriptor can leave SQLite returning `ERR_SQLITE_ERROR: attempt to write a readonly database`.
 
 **How it is solved (for any stack):**
@@ -197,8 +199,8 @@ Security in the terminal renderer:
 # Node app with env-configurable SQLite + uploads
 cm-browser <id> --record \
   --server-cmd "node server/index.js" \
-  --server-env "MERIDIAN_DB_PATH={{TMP_DIR}}/meridian.db" \
-  --server-env "MERIDIAN_UPLOAD_DIR={{TMP_DIR}}/uploads" \
+  --server-env "APP_DB_PATH={{TMP_DIR}}/app.db" \
+  --server-env "APP_UPLOAD_DIR={{TMP_DIR}}/uploads" \
   --ready-path /api/health
 
 # Python FastAPI / Uvicorn
@@ -308,23 +310,23 @@ Command: `npm test --prefix ~/.gemini/config/skills/cm-browser-exploit` plus `no
 10. `detectLocalStatePaths` across multi-stack dirs (`app.sqlite3`, `instance/flask.db`, `storage/uploads`).
 11. `withEphemeralServer` (free port allocation, `{{PORT}}`/`{{HOST}}`/`{{TMP_DIR}}` placeholder expansion, readiness polling, server stopped and temp dir removed on exit, fast fail on early exit with code `3`).
 
-### 6.2 Live End-to-End Recordings Verified on `meridian-desk`
+### 6.2 Live End-to-End Recordings Verified on `sample-app`
 
-All runs kept `<repo>/meridian-desk` `git status --short` empty and `data/meridian.db` SHA-256 identical (`62dbef222525db43a236a5b7ac3d651cd1877c6716e2ad1507b278e77705265e`).
+All runs kept `<repo>/sample-app` `git status --short` empty and `data/app.db` SHA-256 identical (`62dbef222525db43a236a5b7ac3d651cd1877c6716e2ad1507b278e77705265e`).
 
 | Finding | Type & Severity | Mode | Spec Source | Verdict & Exit | Output Path |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`4265b9cc`** | `CWE-640` (`CRITICAL`) — Password reset token exposed in HTTP response | Browser UI (`--record`) | Hand-written scratch spec (`4265b9cc-steps.json`) | **`CONFIRMED`** (`exit 0`, `278 KB` `.webm`, `1.4 MB` `trace.zip`, `resetToken` redacted & visually masked) | `~/.codemender/browser-evidence/meridian-desk/4265b9cc/` |
-| **`52a9da74`** | `CWE-79` (`LOW`) — DOM-based XSS in ticket search | Browser UI (`--record --server-cmd ...`) | **Auto-generated by `cm verify -c`** (`ChBhYzUw…/browser-steps.json`) | **`CONFIRMED`** (`exit 0`, ran on ephemeral port `64903`, mouse cursor circle & injected `<img>` verified visually) | `~/.codemender/browser-evidence/meridian-desk/52a9da74/` |
-| **`03190f80`** | `CWE-798` (`CRITICAL`) — Hardcoded cryptographic secrets / JWT forgery | Terminal live (`--record-terminal --exec-artifact`) | Verified artifact `ChA5MWYw…/exploit.sh` | **`CONFIRMED`** (`exit 0`, `0.11s`, forged JWT redacted to `eyJh…[redacted]`, shows `401` vs `200`) | `~/.codemender/browser-evidence/meridian-desk/03190f80/` |
+| **`4265b9cc`** | `CWE-640` (`CRITICAL`) — Password reset token exposed in HTTP response | Browser UI (`--record`) | Hand-written scratch spec (`4265b9cc-steps.json`) | **`CONFIRMED`** (`exit 0`, `278 KB` `.webm`, `1.4 MB` `trace.zip`, `resetToken` redacted & visually masked) | `~/.codemender/browser-evidence/sample-app/4265b9cc/` |
+| **`52a9da74`** | `CWE-79` (`LOW`) — DOM-based XSS in ticket search | Browser UI (`--record --server-cmd ...`) | **Auto-generated by `cm verify -c`** (`ChBhYzUw…/browser-steps.json`) | **`CONFIRMED`** (`exit 0`, ran on ephemeral port `64903`, mouse cursor circle & injected `<img>` verified visually) | `~/.codemender/browser-evidence/sample-app/52a9da74/` |
+| **`03190f80`** | `CWE-798` (`CRITICAL`) — Hardcoded cryptographic secrets / JWT forgery | Terminal live (`--record-terminal --exec-artifact`) | Verified artifact `ChA5MWYw…/exploit.sh` | **`CONFIRMED`** (`exit 0`, `0.11s`, forged JWT redacted to `eyJh…[redacted]`, shows `401` vs `200`) | `~/.codemender/browser-evidence/sample-app/03190f80/` |
 | **`f399fb98`** | `CRITICAL` (`OPEN`) | Negative gate check | — | Blocked (`exit 2`, prompted to run `cm verify` / `--verify`) | *(no video written)* |
 
 ---
 
 ## 7. Known Limitations & Suggested Next Enhancements
 
-- **Stale `03190f80` recording artifact:** `03190f80`'s saved `.webm`/`99-after.png` was captured just before `mdk_usr_` was added to `PREFIXED_KEY_RE` (so `mdk_usr_elena_4a92f1e0c83b` appears in that earlier screenshot). Re-run `cm-browser 03190f80 --record-terminal --exec-artifact` if you want the saved capture refreshed with `mdk_usr_` masked.
-- **Pre-existing port `3400` server:** The older `meridian-desk` process running on `127.0.0.1:3400` had stale credentials / readonly SQLite handle from an earlier standalone `cm verify` run. Stop it and run `npm run reset-db && npm start` before recording directly against port `3400` (or keep using `--server-cmd`).
+- **Stale `03190f80` recording artifact:** `03190f80`'s saved `.webm`/`99-after.png` was captured just before `mdk_usr_` was added to `PREFIXED_KEY_RE` (so `mdk_usr_demo_4a92f1e0c83b` appears in that earlier screenshot). Re-run `cm-browser 03190f80 --record-terminal --exec-artifact` if you want the saved capture refreshed with `mdk_usr_` masked.
+- **Pre-existing port `3400` server:** The older `sample-app` process running on `127.0.0.1:3400` had stale credentials / readonly SQLite handle from an earlier standalone `cm verify` run. Stop it and run `npm run reset-db && npm start` before recording directly against port `3400` (or keep using `--server-cmd`).
 - **`cm verify` outer backup not yet re-run against the live `cm` backend:** `withStateBackup()` itself is unit-tested and proven in live `--record` and `--record-terminal` runs, though a new live `cm verify` backend call wasn't executed after wrapping `runCmVerify()`.
 - **Standalone `record.mjs` and `--server-cmd`:** `--server-cmd` is currently a `cm-browser` CLI option rather than embedded in emitted `record.mjs` scripts. Run `cm-browser <id> --record --server-cmd ...` for ephemeral server isolation, or run `node record.mjs --url http://127.0.0.1:<port> --phase after-fix` against a running server.
 - **Chained browser inputs (future enhancement):** For multi-step flows where a step needs to copy a value returned in an earlier API response into a subsequent form input (e.g., completing the full `4265b9cc` password reset → admin login chain in the UI), adding a declarative `fillFromResponse` action and standalone `caption` overlay action would make demo videos even clearer without introducing arbitrary `eval`.
